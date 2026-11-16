@@ -1,0 +1,365 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Когорты по дате первого просмотра (VIEW_STARTED) x день возвращения 0..7, доля вернувшихся пользователей",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-GrYlRd"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "mode": "basic",
+              "type": "color-background"
+            },
+            "filterable": false,
+            "inspect": false
+          },
+          "decimals": 0,
+          "max": 1,
+          "min": 0,
+          "unit": "percentunit"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cohort"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": false,
+            "displayName": "cohort"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": "table",
+          "rawSql": "SELECT toString(cohort_date) AS cohort, if(countIf(day_offset = 0) = 0, NULL, round(maxIf(retention, day_offset = 0), 3)) AS `Day 0`, if(countIf(day_offset = 1) = 0, NULL, round(maxIf(retention, day_offset = 1), 3)) AS `Day 1`, if(countIf(day_offset = 2) = 0, NULL, round(maxIf(retention, day_offset = 2), 3)) AS `Day 2`, if(countIf(day_offset = 3) = 0, NULL, round(maxIf(retention, day_offset = 3), 3)) AS `Day 3`, if(countIf(day_offset = 4) = 0, NULL, round(maxIf(retention, day_offset = 4), 3)) AS `Day 4`, if(countIf(day_offset = 5) = 0, NULL, round(maxIf(retention, day_offset = 5), 3)) AS `Day 5`, if(countIf(day_offset = 6) = 0, NULL, round(maxIf(retention, day_offset = 6), 3)) AS `Day 6`, if(countIf(day_offset = 7) = 0, NULL, round(maxIf(retention, day_offset = 7), 3)) AS `Day 7` FROM cinema.retention_cohorts WHERE cohort_date >= today() - 30 GROUP BY cohort_date ORDER BY cohort_date",
+          "refId": "A"
+        }
+      ],
+      "title": "Retention Cohort Heatmap",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Уникальные пользователи с событиями за сутки (uniqExact(user_id))",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "id": 2,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": "time_series",
+          "rawSql": "SELECT toDateTime(date) AS time, value AS dau FROM cinema.daily_metrics WHERE metric_name = 'dau' ORDER BY date",
+          "refId": "A"
+        }
+      ],
+      "title": "DAU",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Доля сессий с VIEW_FINISHED среди сессий с VIEW_STARTED",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "max": 1,
+          "min": 0,
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "id": 3,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": "time_series",
+          "rawSql": "SELECT toDateTime(date) AS time, value AS conversion FROM cinema.daily_metrics WHERE metric_name = 'view_conversion' ORDER BY date",
+          "refId": "A"
+        }
+      ],
+      "title": "View conversion (VIEW_FINISHED / VIEW_STARTED)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Средний progress_seconds событий VIEW_FINISHED",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "m"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "id": 4,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": "time_series",
+          "rawSql": "SELECT toDateTime(date) AS time, value / 60 AS avg_watch_minutes FROM cinema.daily_metrics WHERE metric_name = 'avg_watch_seconds' ORDER BY date",
+          "refId": "A"
+        }
+      ],
+      "title": "Average watch time (minutes)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Топ-10 фильмов по числу уникальных сессий с VIEW_STARTED за последние сутки",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "id": 5,
+      "options": {
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": "table",
+          "rawSql": "SELECT rank, movie_id, views FROM cinema.movie_ratings WHERE date = (SELECT max(date) FROM cinema.movie_ratings) ORDER BY rank",
+          "refId": "A"
+        }
+      ],
+      "title": "Top movies by views (latest day)",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Retention D1 и D7 когорт по дате первого просмотра",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "max": 1,
+          "min": 0,
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "id": 6,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": "time_series",
+          "rawSql": "SELECT toDateTime(date) AS time, value AS retention_d1 FROM cinema.daily_metrics WHERE metric_name = 'retention_d1' ORDER BY date",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": "time_series",
+          "rawSql": "SELECT toDateTime(date) AS time, value AS retention_d7 FROM cinema.daily_metrics WHERE metric_name = 'retention_d7' ORDER BY date",
+          "refId": "B"
+        }
+      ],
+      "title": "Retention D1 / D7",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": [
+    "hw5"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "utc",
+  "title": "Online Cinema Analytics",
+  "uid": "hw5-cinema",
+  "version": 1,
+  "weekStart": ""
+}
