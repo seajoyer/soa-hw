@@ -1,0 +1,41 @@
+@startuml variant-1-sequence-failover
+title Вариант 1 — failover: push не подтверждён, доставка через SMS
+
+participant "Push Worker" as push
+participant "FCM / APNs" as fcm
+participant "Notification DB\n(PostgreSQL)" as db
+participant "Failover\nOrchestrator" as fo
+participant "Kafka" as kafka
+participant "SMS Worker" as sms
+participant "SMS-агрегатор" as smsProv
+participant "Receipt API" as receipt
+
+== Попытка 1: push ==
+push -> fcm : send(idempotency_key = notification_id:1)
+fcm --> push : accepted
+note right of fcm
+  Подтверждение доставки не приходит:
+  устройство офлайн или push потерян
+end note
+
+== Таймаут попытки ==
+fo -> db : ищет попытки SENT без подтверждения дольше T = 15 с
+fo -> db : UPDATE attempt 1 = TIMEOUT
+fo -> db : цепочка не исчерпана: следующий канал — sms\n(исчерпана — NOT_DELIVERED и инцидент)
+fo -> kafka : publish delivery.sms (attempt 2)
+
+== Попытка 2: SMS ==
+kafka -> sms : consume
+sms -> db : проверка: уведомление ещё не DELIVERED\nINSERT attempt (sms, SENT)
+sms -> smsProv : send(idempotency_key = notification_id:2)
+smsProv --> sms : accepted
+smsProv -> receipt : webhook delivered (notification_id:2)
+receipt -> db : UPDATE attempt 2 = CONFIRMED\nnotification = DELIVERED
+receipt -> kafka : publish delivery.events (DELIVERED)
+kafka -> fo : consume — доставка завершена
+
+== Позднее подтверждение push (редко) ==
+fcm -> receipt : webhook delivered (notification_id:1)
+receipt -> db : attempt 1 = CONFIRMED_LATE\nnotification уже DELIVERED
+receipt -> receipt : метрика повторов +1
+@enduml

@@ -1,0 +1,42 @@
+@startuml variant-1-sequence-delivery
+title Вариант 1 — основной сценарий: доставка через push
+
+participant "Банковский сервис" as src
+participant "Ingestion API" as api
+participant "Notification DB\n(PostgreSQL)" as db
+participant "Outbox Relay\n(Debezium)" as cdc
+participant "Kafka" as kafka
+participant "Router" as router
+participant "Preferences Cache\n(Redis)" as cache
+participant "Push Worker" as push
+participant "FCM / APNs" as fcm
+participant "Receipt API" as receipt
+participant "Failover\nOrchestrator" as fo
+
+== Приём ==
+src -> api : POST /notifications\n(source, event_id, user_id, template, data)
+api -> db : BEGIN\nINSERT notification (ACCEPTED)\nINSERT outbox\nCOMMIT
+api --> src : 202 Accepted (notification_id)
+
+== Маршрутизация ==
+cdc -> db : CDC: чтение outbox
+cdc -> kafka : publish notifications.transactional
+kafka -> router : consume (notification_id)
+router -> cache : настройки и контакты пользователя
+router -> db : UPDATE state = ROUTED\nchain = [push, sms, email]
+router -> kafka : publish delivery.push\n(attempt 1, trace = notification_id)
+
+== Отправка ==
+kafka -> push : consume
+push -> db : проверка: уведомление ещё не DELIVERED\nINSERT attempt (push, SENT)
+push -> fcm : send(idempotency_key = notification_id:1)
+fcm --> push : accepted
+push -> kafka : commit offset
+
+== Подтверждение ==
+fcm -> receipt : webhook delivered (notification_id:1)
+receipt -> db : UPDATE attempt = CONFIRMED\nnotification = DELIVERED
+receipt -> kafka : publish delivery.events (DELIVERED)
+kafka -> fo : consume
+fo -> db : состояние DELIVERED — переключение не требуется
+@enduml

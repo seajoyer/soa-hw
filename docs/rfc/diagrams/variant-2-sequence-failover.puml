@@ -1,0 +1,38 @@
+@startuml variant-2-sequence-failover
+title Вариант 2 — failover: отказ push, доставка через SMS; нет подтверждения — возврат в оркестратор
+
+participant "Kafka" as kafka
+participant "Delivery\nOrchestrator" as orch
+participant "Preferences Cache\n(Redis)" as cache
+participant "Push адаптер" as push
+participant "FCM / APNs" as fcm
+participant "SMS адаптер" as sms
+participant "SMS-агрегатор" as smsProv
+participant "Notification DB\n(PostgreSQL)" as db
+participant "Receipt API" as receipt
+participant "Timeout Scanner" as scanner
+
+== Явный отказ push: переключение в том же процессе ==
+kafka -> orch : consume (notification_id)
+orch -> db : UPDATE state = ROUTED\nchain = [push, sms, email]
+orch -> push : send(notification_id:1)
+push -> fcm : HTTP, дедлайн 3 с
+fcm --> push : 5xx или таймаут
+push --> orch : ошибка
+orch -> db : INSERT attempt (push, FAILED)
+orch -> cache : размыкатель push — OPEN
+orch -> sms : send(notification_id:2)
+sms -> smsProv : HTTP, дедлайн 5 с
+smsProv --> sms : accepted
+orch -> db : INSERT attempt (sms, SENT)
+orch -> kafka : commit offset
+smsProv -> receipt : webhook delivered (notification_id:2)
+receipt -> db : attempt 2 = CONFIRMED\nnotification = DELIVERED
+
+== Нет подтверждения: возврат в оркестратор ==
+scanner -> db : ищет попытки SENT без подтверждения дольше T канала
+scanner -> kafka : publish notifications.resume\n(продолжить со следующего канала)
+kafka -> orch : consume (resume)
+orch -> db : проверка: уведомление ещё не DELIVERED
+orch -> orch : следующий канал (email) — тем же путём,\nисчерпание цепочки — NOT_DELIVERED и инцидент
+@enduml

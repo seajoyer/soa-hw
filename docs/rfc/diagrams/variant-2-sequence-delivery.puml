@@ -1,0 +1,35 @@
+@startuml variant-2-sequence-delivery
+title Вариант 2 — основной сценарий: доставка через push
+
+participant "Банковский сервис" as src
+participant "Ingestion API" as api
+participant "Notification DB\n(PostgreSQL)" as db
+participant "Outbox Relay\n(Debezium)" as cdc
+participant "Kafka" as kafka
+participant "Delivery\nOrchestrator" as orch
+participant "Preferences Cache\n(Redis)" as cache
+participant "Push адаптер\n(внутри процесса)" as push
+participant "FCM / APNs" as fcm
+participant "Receipt API" as receipt
+
+== Приём ==
+src -> api : POST /notifications\n(source, event_id, user_id, template, data)
+api -> db : BEGIN\nINSERT notification (ACCEPTED)\nINSERT outbox\nCOMMIT
+api --> src : 202 Accepted (notification_id)
+cdc -> kafka : publish notifications.transactional
+
+== Цепочка каналов в одном процессе ==
+kafka -> orch : consume (notification_id)
+orch -> cache : настройки и контакты пользователя
+orch -> db : UPDATE state = ROUTED\nchain = [push, sms, email]
+orch -> push : send(notification_id:1)
+push -> fcm : HTTP, дедлайн 3 с
+fcm --> push : accepted
+push --> orch : передано провайдеру
+orch -> db : INSERT attempt (push, SENT)
+orch -> kafka : commit offset
+
+== Подтверждение ==
+fcm -> receipt : webhook delivered (notification_id:1)
+receipt -> db : UPDATE attempt = CONFIRMED\nnotification = DELIVERED
+@enduml

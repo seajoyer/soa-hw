@@ -1,0 +1,67 @@
+@startuml variant-1-c4-container
+!include <C4/C4_Container>
+
+title Вариант 1 — асинхронный конвейер на Kafka (C4 Container)
+
+Person(client, "Клиент банка", "Получает транзакционные уведомления")
+System_Ext(src, "Банковские сервисы", "Переводы, карты, безопасность: присылают события")
+System_Ext(userSvc, "User Service", "Контакты пользователя: device tokens, телефон, email")
+System_Ext(fcm, "FCM / APNs", "Push-провайдеры")
+System_Ext(smsProv, "SMS-агрегатор", "SMS-провайдер")
+System_Ext(emailProv, "Email-провайдер", "Отправка email по API")
+
+System_Boundary(np, "Notification Platform — гарантированная доставка транзакционных уведомлений") {
+  Container(ingest, "Ingestion API", "Python, FastAPI", "Принимает уведомления, идемпотентность по ключу события; пишет уведомление и outbox одной транзакцией")
+  ContainerDb(db, "Notification DB", "PostgreSQL", "Уведомления, попытки доставки, outbox; партиционирование по дням")
+  Container(cdc, "Outbox Relay", "Debezium", "Читает outbox (CDC), публикует notifications.transactional")
+  ContainerQueue(kafka, "Kafka", "Топики: notifications.transactional, delivery.push, delivery.sms, delivery.email, delivery.events")
+  Container(router, "Router", "Python", "Строит цепочку каналов по настройкам и контактам, пишет ROUTED, отправляет команду первому каналу")
+  Container(push, "Push Worker", "Python", "Отправляет в FCM/APNs; размыкатель, лимит частоты, идемпотентный ключ")
+  Container(sms, "SMS Worker", "Python", "Отправляет SMS-агрегатору; размыкатель, лимит частоты и бюджета")
+  Container(email, "Email Worker", "Python", "Отправляет email-провайдеру")
+  Container(receipts, "Receipt API", "Python, FastAPI", "Принимает вебхуки провайдеров, обновляет попытки и статус, публикует delivery.events")
+  Container(fo, "Failover Orchestrator", "Python", "По отказу или таймауту передаёт на следующий канал; исчерпание цепочки — NOT_DELIVERED и инцидент")
+  ContainerDb(cache, "Preferences Cache", "Redis", "Настройки и контакты, лимиты частоты, состояние размыкателей")
+  Container(obs, "Observability", "OpenTelemetry, Prometheus, Grafana", "Трейсы по notification_id, метрики, алерты")
+}
+
+Rel(src, ingest, "POST /notifications\n(source, event_id, user_id, template, data)", "HTTPS/JSON")
+Rel(client, fcm, "Получает push")
+Rel(client, smsProv, "Получает SMS")
+Rel(client, emailProv, "Получает email")
+
+Rel(ingest, db, "INSERT notification, outbox\n(одна транзакция)", "SQL")
+Rel(db, cdc, "CDC outbox", "logical decoding")
+Rel(cdc, kafka, "notifications.transactional", "publish")
+Rel(kafka, router, "consume", "subscribe")
+Rel(router, cache, "Настройки и контакты", "Redis")
+Rel(router, userSvc, "Контакты при промахе кэша", "REST")
+Rel(router, db, "UPDATE state = ROUTED", "SQL")
+Rel(router, kafka, "delivery.push, delivery.sms, delivery.email", "publish")
+
+Rel(kafka, push, "delivery.push", "subscribe")
+Rel(kafka, sms, "delivery.sms", "subscribe")
+Rel(kafka, email, "delivery.email", "subscribe")
+Rel(push, db, "INSERT attempt (SENT)", "SQL")
+Rel(sms, db, "INSERT attempt (SENT)", "SQL")
+Rel(email, db, "INSERT attempt (SENT)", "SQL")
+Rel(push, cache, "размыкатель, лимит", "Redis")
+Rel(sms, cache, "размыкатель, бюджет", "Redis")
+Rel(push, fcm, "send (idempotency_key)", "HTTPS")
+Rel(sms, smsProv, "send (idempotency_key)", "HTTPS")
+Rel(email, emailProv, "send", "HTTPS")
+
+Rel(fcm, receipts, "webhook: delivered / failed", "HTTPS")
+Rel(smsProv, receipts, "webhook: delivered / failed", "HTTPS")
+Rel(emailProv, receipts, "webhook: delivered / failed", "HTTPS")
+Rel(receipts, db, "UPDATE attempt, notification", "SQL")
+Rel(receipts, kafka, "delivery.events", "publish")
+Rel(kafka, fo, "delivery.events", "subscribe")
+Rel(fo, kafka, "команда на следующий канал", "publish")
+Rel(fo, db, "Таймауты попыток, NOT_DELIVERED", "SQL")
+Rel(router, obs, "трейсы, метрики всех компонентов", "OTLP")
+Rel(fo, obs, "инцидент", "alert")
+
+Lay_Right(emailProv, client)
+SHOW_LEGEND()
+@enduml

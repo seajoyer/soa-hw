@@ -1,0 +1,53 @@
+@startuml variant-2-c4-container
+!include <C4/C4_Container>
+
+title Вариант 2 — централизованный оркестратор с синхронными адаптерами каналов (C4 Container)
+
+Person(client, "Клиент банка", "Получает транзакционные уведомления")
+System_Ext(src, "Банковские сервисы", "Переводы, карты, безопасность: присылают события")
+System_Ext(userSvc, "User Service", "Контакты пользователя: device tokens, телефон, email")
+System_Ext(fcm, "FCM / APNs", "Push-провайдеры")
+System_Ext(smsProv, "SMS-агрегатор", "SMS-провайдер")
+System_Ext(emailProv, "Email-провайдер", "Отправка email по API")
+
+System_Boundary(np, "Notification Platform — гарантированная доставка транзакционных уведомлений") {
+  Container(ingest, "Ingestion API", "Python, FastAPI", "Принимает уведомления, идемпотентность по ключу события; пишет уведомление и outbox одной транзакцией")
+  ContainerDb(db, "Notification DB", "PostgreSQL", "Уведомления, попытки доставки, outbox; партиционирование по дням")
+  Container(cdc, "Outbox Relay", "Debezium", "Читает outbox (CDC), публикует notifications.transactional")
+  ContainerQueue(kafka, "Kafka", "Топики: notifications.transactional, notifications.resume")
+  Container(orch, "Delivery Orchestrator", "Python", "Строит цепочку каналов и выполняет её синхронно: адаптер push, SMS, email внутри процесса; пул потоков, размыкатель и лимит на каждый канал; пишет состояние после каждого шага")
+  Container(receipts, "Receipt API", "Python, FastAPI", "Принимает вебхуки провайдеров, обновляет попытки и статус")
+  Container(scanner, "Timeout Scanner", "Python", "Ищет попытки SENT без подтверждения дольше T, возвращает уведомление оркестратору со следующего канала")
+  ContainerDb(cache, "Preferences Cache", "Redis", "Настройки и контакты, лимиты частоты, состояние размыкателей")
+  Container(obs, "Observability", "OpenTelemetry, Prometheus, Grafana", "Трейсы по notification_id, метрики, алерты")
+}
+
+Rel(src, ingest, "POST /notifications\n(source, event_id, user_id, template, data)", "HTTPS/JSON")
+Rel(client, fcm, "Получает push")
+Rel(client, smsProv, "Получает SMS")
+Rel(client, emailProv, "Получает email")
+
+Rel(ingest, db, "INSERT notification, outbox\n(одна транзакция)", "SQL")
+Rel(db, cdc, "CDC outbox", "logical decoding")
+Rel(cdc, kafka, "notifications.transactional", "publish")
+Rel(kafka, orch, "consume; resume — продолжить со следующего канала", "subscribe")
+Rel(orch, cache, "Настройки и контакты", "Redis")
+Rel(orch, userSvc, "Контакты при промахе кэша", "REST")
+Rel(orch, db, "INSERT attempt, UPDATE state\nпосле каждого шага", "SQL")
+
+Rel(orch, fcm, "push адаптер: send (дедлайн 3 с)", "HTTPS")
+Rel(orch, smsProv, "SMS адаптер: send (дедлайн 5 с)", "HTTPS")
+Rel(orch, emailProv, "email адаптер: send", "HTTPS")
+
+Rel(fcm, receipts, "webhook: delivered / failed", "HTTPS")
+Rel(smsProv, receipts, "webhook: delivered / failed", "HTTPS")
+Rel(emailProv, receipts, "webhook: delivered / failed", "HTTPS")
+Rel(receipts, db, "UPDATE attempt, notification", "SQL")
+Rel(scanner, db, "Читает попытки без подтверждения", "SQL")
+Rel(scanner, kafka, "notifications.resume", "publish")
+Rel(orch, obs, "трейсы, метрики, инцидент", "OTLP")
+Rel(scanner, obs, "трейсы, метрики", "OTLP")
+
+Lay_Right(emailProv, client)
+SHOW_LEGEND()
+@enduml
