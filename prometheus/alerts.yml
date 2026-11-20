@@ -1,0 +1,10 @@
+groups:
+  - name: consumer-service
+    rules:
+      - alert: ConsumerLagHigh
+        expr: max(consumer_lag) > 10
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer lag is above 10 events (partition {{ $labels.partition }})"
