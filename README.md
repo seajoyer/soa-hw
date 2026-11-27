@@ -3,3 +3,5 @@
 [Домашнее задание №2](https://github.com/seajoyer/soa-hw/tree/hw2)
 
 [Домашнее задание №3](https://github.com/seajoyer/soa-hw/tree/hw3)
+
+[Домашнее задание №4](https://github.com/seajoyer/soa-hw/tree/hw4)
