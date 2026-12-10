@@ -7,3 +7,5 @@
 [Домашнее задание №4](https://github.com/seajoyer/soa-hw/tree/hw4)
 
 [Домашнее задание №5](https://github.com/seajoyer/soa-hw/tree/hw5)
+
+[Домашнее задание №6](https://github.com/seajoyer/soa-hw/tree/hw6)
